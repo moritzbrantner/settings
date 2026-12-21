@@ -78,17 +78,30 @@ test('playground UI uses @moritzbrantner/ui primitives', async () => {
   );
 });
 
-// Owner decision moenarch-games/mmorpg#1126: siblings follow main, bun.lock fixes the commit.
-test('@moritzbrantner/ui is a git dependency on main', async () => {
-  const manifestPath = join(playgroundDir, 'package.json');
-  assert.ok(existsSync(manifestPath), 'web/playground/package.json must exist');
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  const spec = manifest.dependencies?.['@moritzbrantner/ui'] ?? manifest.devDependencies?.['@moritzbrantner/ui'];
-  assert.match(
-    spec ?? '',
-    /^(?:git\+https:\/\/github\.com\/moritzbrantner\/ui(?:\.git)?|github:moritzbrantner\/ui)#main$/,
-    '@moritzbrantner/ui must follow the ui main branch',
-  );
+// Settings #121 supersedes the earlier follow-main rule for built UI packages.
+test('playground pins prebuilt UI dependencies without trusting install scripts', async () => {
+  const manifest = JSON.parse(await readFile(join(playgroundDir, 'package.json'), 'utf8'));
+  const renovate = JSON.parse(await readFile(join(playgroundDir, '../../renovate.json'), 'utf8'));
+  const packages = {
+    '@moritzbrantner/ui': 'ui',
+    '@moenarch/editor-core': 'editor-core',
+    '@moritzbrantner/graph-editor': 'graph-editor',
+  };
+  assert.ok(manifest.dependencies['@moritzbrantner/ui']);
+  for (const [name, repo] of Object.entries(packages)) {
+    const spec = manifest.dependencies[name] ?? manifest.devDependencies?.[name];
+    if (spec === undefined) continue;
+    assert.match(spec, new RegExp(`^github:moritzbrantner/${repo}#[a-f0-9]{40}$`));
+    assert.ok(!manifest.trustedDependencies?.includes(name), `${name} must arrive built`);
+    assert.ok(
+      renovate.packageRules?.some((rule) =>
+        rule.enabled === false &&
+        rule.matchPackageNames?.includes(name) &&
+        rule.matchUpdateTypes?.includes('digest'),
+      ),
+      `Renovate must not move ${name} to the source branch`,
+    );
+  }
 });
 
 // Issue #26: Rapier is reached only through the playground-owned physics adapter, pinned exactly,
