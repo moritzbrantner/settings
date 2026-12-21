@@ -6,7 +6,7 @@
   "packageRules": [
     {
       "description": "Refresh built sibling commits from dist/<package> manually. Digest updates follow unbuilt source branches (workflow-editor#291).",
-      "matchPackageNames": [
+      "matchDepNames": [
         "@moritzbrantner/ui",
         "@moenarch/editor-core",
         "@moritzbrantner/graph-editor"

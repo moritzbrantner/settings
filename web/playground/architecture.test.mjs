@@ -96,7 +96,7 @@ test('playground pins prebuilt UI dependencies without trusting install scripts'
     assert.ok(
       renovate.packageRules?.some((rule) =>
         rule.enabled === false &&
-        rule.matchPackageNames?.includes(name) &&
+        rule.matchDepNames?.includes(name) &&
         rule.matchUpdateTypes?.includes('digest'),
       ),
       `Renovate must not move ${name} to the source branch`,
