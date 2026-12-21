@@ -19,7 +19,7 @@
     "@dimforge/rapier3d-compat": "0.21.0",
     "@moritzbrantner/input-bindings": "github:moritzbrantner/input-bindings#dist/input-bindings",
     "@moritzbrantner/input-bindings-react": "github:moritzbrantner/input-bindings#dist/input-bindings-react",
-    "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#main",
+    "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#dist/three-d-renderer",
     "@moritzbrantner/ui": "github:moritzbrantner/ui#5647bf64a4b113ab78090ba92ef6f0b0b7b0d5ec",
     "react": "19.3.1",
     "react-dom": "19.3.1"
