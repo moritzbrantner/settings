@@ -144,8 +144,11 @@ export function categoryItems(page: Page): Locator {
 
 export async function revealCategoryNav(page: Page): Promise<void> {
   const nav = categoryNav(page);
+  const toggle = page.getByRole('button', { name: /categor|menu|navigation/i }).first();
+  // Wait for the shell to render the nav or its toggle; a bare isVisible() races startup.
+  await expect(nav.or(toggle).first()).toBeVisible();
   if (await nav.isVisible()) return;
-  await page.getByRole('button', { name: /categor|menu|navigation/i }).first().click();
+  await toggle.click();
   await expect(nav).toBeVisible();
 }
 
