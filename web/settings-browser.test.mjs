@@ -4,6 +4,7 @@
 // Run: node --test web/settings-browser.test.mjs
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
@@ -54,4 +55,30 @@ test('overlay layers match the declared type and the Rust parser', async () => {
   const parsed = names(/const OVERLAYS: [^=]+= \[([^;]+)\];/.exec(session)[1], '"');
   assert.deepEqual(layers, declared);
   assert.deepEqual(parsed, declared);
+});
+
+test('a failed WASM load is retried by the next session', async () => {
+  globalThis.wasmLoads = 0;
+  const fakeWasm = `
+    export default async () => {
+      globalThis.wasmLoads += 1;
+      if (globalThis.wasmLoads === 1) throw new Error('offline');
+    };
+    export class SettingsSession { load_presentation_json() {} }`;
+  const hooks = registerHooks({
+    resolve: (specifier, context, next) =>
+      specifier === './pkg/settings_wasm.js'
+        ? { url: `data:text/javascript,${encodeURIComponent(fakeWasm)}`, shortCircuit: true }
+        : next(specifier, context),
+  });
+  try {
+    const { createSettingsSession } = await import('./settings-browser.js');
+    await assert.rejects(createSettingsSession([]), /offline/);
+    await createSettingsSession([]);
+    await createSettingsSession([]);
+    assert.equal(globalThis.wasmLoads, 2, 'a successful load is shared');
+  } finally {
+    hooks.deregister();
+    delete globalThis.wasmLoads;
+  }
 });

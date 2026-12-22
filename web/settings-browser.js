@@ -12,7 +12,11 @@ function presetJson({ id, values }) {
 }
 
 export async function createSettingsSession(definitions, presentation = []) {
-  initialization ??= initSettingsWasm();
+  // Forget a failed load, so a later session can retry instead of repeating the failure.
+  initialization ??= initSettingsWasm().catch((error) => {
+    initialization = undefined;
+    throw error;
+  });
   await initialization;
   const inner = new SettingsSession(JSON.stringify(definitions));
   inner.load_presentation_json(JSON.stringify(presentation));
