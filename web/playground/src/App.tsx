@@ -2,7 +2,7 @@
 // notices and per-setting, section and global reset. Every value, override, provenance and
 // availability fact comes from the settings session; this component only decides presentation
 // and routes edits by apply mode (immediate edits commit, all others are staged).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BrowserSettingsSession,
   PresentationEntry,
@@ -11,15 +11,12 @@ import type {
   SettingState,
   SettingValue,
 } from '@moritzbrantner/settings-browser';
-import { Button, Input } from '@moritzbrantner/ui/stable';
+import { Button, Checkbox, Input, Label } from '@moritzbrantner/ui/stable';
 import { audioMix, PREVIEWED_AUDIO, sampleRateOf } from './audio';
 import { AudioPreview } from './AudioPreview';
-import { ControlsBindings } from './ControlsBindings';
-import { GraphicsPreview } from './GraphicsPreview';
 import { IntegrationBoundary } from './IntegrationBoundary';
+import { InterfacePreview } from './InterfacePreview';
 import { rendererConfig } from './graphics';
-import { physicsConfig } from './physics';
-import { PhysicsPreview } from './PhysicsPreview';
 import { SettingRow } from './SettingRow';
 import { createConsumerAdapter } from './consumerAdapter';
 import { DeveloperTools } from './DeveloperTools';
@@ -42,6 +39,18 @@ import {
   type PlaygroundFixture,
 } from './model';
 
+// The renderer, the physics engine and the bindings editor are most of the download, so each loads
+// when its category opens. `IntegrationBoundary` shows the loading and the failure state.
+const GraphicsPreview = lazy(() =>
+  import('./GraphicsPreview').then((module) => ({ default: module.GraphicsPreview })),
+);
+const PhysicsPreview = lazy(() =>
+  import('./PhysicsPreview').then((module) => ({ default: module.PhysicsPreview })),
+);
+const ControlsBindings = lazy(() =>
+  import('./ControlsBindings').then((module) => ({ default: module.ControlsBindings })),
+);
+
 export interface AppProps {
   session: BrowserSettingsSession;
   fixture: PlaygroundFixture;
@@ -58,6 +67,17 @@ export interface AppProps {
 const GRAPHICS_CATEGORY = 'settings.category.graphics';
 const AUDIO_CATEGORY = 'settings.category.audio';
 const SIMULATION_CATEGORY = 'settings.category.simulation';
+/** Categories whose settings change the sample game screen. */
+const INTERFACE_CATEGORIES = new Set([
+  'settings.category.accessibility',
+  'settings.category.appearance',
+  'settings.category.online',
+  'settings.category.profile',
+]);
+const DETAILS_KEY = 'settings-playground.developer-details';
+const NOTICE_MS = 5_000;
+const MINIMAL_EXAMPLE_URL = 'https://moritzbrantner.github.io/settings/reference/';
+const HEADER_LINK = 'inline-flex min-h-10 items-center text-sm underline underline-offset-4';
 const PREVIEWED = new Set(PREVIEWED_AUDIO);
 const WINDOW_MODE = 'video.window_mode';
 /** Changes the playground always applies with confirmation, because they can leave it unusable. */
@@ -128,7 +148,6 @@ export function App({
 
   useAppearance(committed);
   const graphics = useMemo(() => rendererConfig(committed), [committed]);
-  const physics = useMemo(() => physicsConfig(committed), [committed]);
   // Previewed audio follows the staged values, so Cancel's revert to the committed state is heard.
   const mix = useMemo(
     () => audioMix(Object.fromEntries(PREVIEWED_AUDIO.map((id) => [id, states.get(id)?.value]))),
@@ -145,7 +164,21 @@ export function App({
   const [tick, setTick] = useState(0);
   const [deadline, setDeadline] = useState<number | null>(null);
   const confirming = deadline !== null;
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; brief: boolean } | null>(null);
+  /** Confirm something the user just did; it disappears by itself. */
+  const say = (text: string) => setNotice({ text, brief: true });
+  /** Report something the user has to read; it stays until dismissed or replaced. */
+  const warn = (text: string) => setNotice({ text, brief: false });
+  useEffect(() => {
+    if (!notice?.brief) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const [details, setDetails] = useState(() => storage?.getItem(DETAILS_KEY) === '1');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const pickerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const focusRowRef = useRef<string | null>(null);
   const [simulateFailure, setSimulateFailure] = useState(false);
   const simulateFailureRef = useRef(false);
   simulateFailureRef.current = simulateFailure;
@@ -159,7 +192,7 @@ export function App({
     const windowMode = changes.find((change) => change.id === WINDOW_MODE);
     if (windowMode) void showWindowMode(windowMode.after).catch(() => undefined);
     setDeadline(null);
-    setNotice(message);
+    warn(message);
     remount();
     refresh();
   }
@@ -180,6 +213,14 @@ export function App({
       setNotice(null);
     } else {
       session.confirmApplied(tickRef.current);
+      const waiting = changes.filter(
+        (change) => change.apply_mode === 'restart' || change.apply_mode === 'reconnect',
+      );
+      say(
+        waiting.length === 0
+          ? `Changes applied${storage ? ' and saved' : ''}.`
+          : `Changes applied. ${waiting.map((change) => labels.get(change.id) ?? change.id).join(', ')}: used after a ${waiting.some((change) => change.apply_mode === 'restart') ? 'restart' : 'reconnect'}.`,
+      );
     }
     const windowMode = changes.find((change) => change.id === WINDOW_MODE);
     if (windowMode) {
@@ -196,7 +237,7 @@ export function App({
   }
 
   function keepApplied() {
-    if (session.confirmApplied(tickRef.current)) setNotice('The applied changes were kept.');
+    if (session.confirmApplied(tickRef.current)) say('The applied changes were kept.');
     setDeadline(null);
     refresh();
   }
@@ -233,7 +274,7 @@ export function App({
       session.stagePreset({ id: preset.id, values: preset.values });
       setNotice(null);
     } catch (cause) {
-      setNotice(`The ${localize(preset.label_key)} preset was rejected: ${errorText(cause)}.`);
+      warn(`The ${localize(preset.label_key)} preset was rejected: ${errorText(cause)}.`);
     }
     remount();
     refresh();
@@ -244,23 +285,55 @@ export function App({
     writeProfiles(storage, next);
   }
 
+  function showDetails(show: boolean) {
+    setDetails(show);
+    try {
+      if (show) storage?.setItem(DETAILS_KEY, '1');
+      else storage?.removeItem(DETAILS_KEY);
+    } catch {
+      // A full storage only means the choice is not remembered.
+    }
+  }
 
   /** Immediate settings commit at once, except previewed ones, which stay staged until Apply. */
   const commitsImmediately = (definition: SettingDefinition) =>
     definition.apply_mode === 'immediate' && !PREVIEWED.has(definition.id);
 
   function edit(definition: SettingDefinition, value: SettingValue) {
-    if (commitsImmediately(definition)) session.set(definition.id, value);
-    else session.stageSet(definition.id, value);
+    if (commitsImmediately(definition)) {
+      session.set(definition.id, value);
+      const label = labels.get(definition.id) ?? definition.id;
+      if (!storage || definition.scope === 'session') say(`${label} changed until you reload the page.`);
+      else say(`${label} saved.`);
+    } else {
+      session.stageSet(definition.id, value);
+      setNotice(null);
+    }
     refresh();
   }
 
   function resetOne(definition: SettingDefinition) {
-    if (commitsImmediately(definition)) session.reset(definition.id);
-    else session.stageResetMany([definition.id]);
+    if (commitsImmediately(definition)) {
+      session.reset(definition.id);
+      say(`${labels.get(definition.id) ?? definition.id} is back to its default.`);
+    } else {
+      session.stageResetMany([definition.id]);
+      setNotice(null);
+    }
+    // The used Reset button is replaced by a disabled one; keep keyboard focus in the same row.
+    focusRowRef.current = definition.id;
     remount();
     refresh();
   }
+
+  useEffect(() => {
+    const id = focusRowRef.current;
+    if (!id) return;
+    focusRowRef.current = null;
+    document
+      .querySelector<HTMLElement>(`[data-setting-id="${id}"] :is(input, select, [role="switch"])`)
+      ?.focus({ preventScroll: true });
+  }, [epoch]);
 
   function resetSection(categoryKey: string) {
     session.stageResetMany(
@@ -272,13 +345,14 @@ export function App({
 
   function resetEverything() {
     session.stageResetAll();
+    warn('Every setting goes back to its default when you press Apply. Cancel keeps your settings.');
     remount();
     refresh();
   }
 
-
   function cancel() {
     session.cancelStaged();
+    say('Changes discarded.');
     remount();
     refresh();
   }
@@ -301,6 +375,18 @@ export function App({
     );
   });
   const activeName = categories.find((category) => category.key === activeCategory)?.name ?? '';
+  const anyOverridden = [...states.values()].some((state) => state.overridden);
+  const sectionOverridden = entries.some(
+    (entry) => entry.metadata.category_key === activeCategory && states.get(entry.id)?.overridden,
+  );
+  const docked = hasStaged || confirming || notice !== null;
+  // Without storage a reload would drop the change instead of putting it into effect.
+  const reload = storage ? () => window.location.reload() : undefined;
+
+  function clearSearch() {
+    setQuery('');
+    searchRef.current?.focus();
+  }
 
   const renderRow = (entry: PresentationEntry) => {
     const definition = definitions.get(entry.id);
@@ -314,6 +400,8 @@ export function App({
         state={state}
         localize={localize}
         unavailableReason={unavailableReason(state, localize, labels)}
+        details={details}
+        query={normalizedQuery}
         onEdit={(value) => edit(definition, value)}
         onReset={() => resetOne(definition)}
       />
@@ -324,10 +412,20 @@ export function App({
     <div className="mx-auto flex min-h-screen w-full max-w-6xl min-w-0 flex-col gap-4 px-4 pt-6 pb-28 sm:px-6">
       <header className="grid min-w-0 gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">settings</p>
-          <h1 className="text-2xl font-semibold">Settings Playground</h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+            <h1 className="mr-auto basis-full text-2xl font-semibold sm:basis-auto">Settings Playground</h1>
+            <a className={HEADER_LINK} href="https://github.com/moritzbrantner/settings#readme">
+              Documentation
+            </a>
+            <a className={HEADER_LINK} href="https://github.com/moritzbrantner/settings">
+              Source code
+            </a>
+          </div>
           <p className="text-sm text-muted-foreground">
-            Every value, override, provenance and availability fact comes from the settings session.
+            A reusable settings screen for games and apps. Change something and see it apply on this page.{' '}
+            {storage
+              ? 'Your changes are saved in this browser.'
+              : 'This browser blocks storage, so changes last until you reload.'}
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -335,13 +433,167 @@ export function App({
             type="search"
             aria-label="Search settings"
             placeholder="Search settings"
-            className="min-w-0 flex-1 basis-56"
+            className="min-h-10 min-w-0 flex-1 basis-56"
+            ref={searchRef}
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
-          <Button type="button" variant="outline" onClick={resetEverything}>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-10"
+            disabled={!anyOverridden}
+            onClick={resetEverything}
+          >
             Reset all settings
           </Button>
+        </div>
+      </header>
+
+      {restartPending.length > 0 && (
+        <RuntimeNotice
+          title="Restart required"
+          text="Saved, but not used until a restart. On this page, reloading counts as the restart:"
+          names={restartPending.map((definition) => labels.get(definition.id) ?? definition.id)}
+          onReload={reload}
+        />
+      )}
+      {reconnectPending.length > 0 && (
+        <RuntimeNotice
+          title="Reconnect required"
+          text="Saved, but not used until the next connection. On this page, reloading counts as reconnecting:"
+          names={reconnectPending.map((definition) => labels.get(definition.id) ?? definition.id)}
+          onReload={reload}
+        />
+      )}
+
+      <div className="grid min-w-0 gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
+        <Button
+          ref={pickerRef}
+          type="button"
+          variant="outline"
+          className="min-h-11 w-full justify-between md:hidden"
+          aria-expanded={pickerOpen}
+          aria-controls="settings-categories"
+          onClick={() => setPickerOpen((open) => !open)}
+        >
+          {searching ? 'Browse categories' : `Category: ${activeName}`}
+          <span aria-hidden="true">{pickerOpen ? '▴' : '▾'}</span>
+        </Button>
+        <nav
+          id="settings-categories"
+          aria-label="Categories"
+          className={`min-w-0 md:block ${pickerOpen ? '' : 'hidden'}`}
+        >
+          <ul className="flex min-w-0 flex-col gap-1">
+            {categories.map((category) => (
+              <li key={category.key}>
+                <Button
+                  type="button"
+                  variant={!searching && category.key === activeCategory ? 'secondary' : 'ghost'}
+                  className="min-h-10 w-full justify-start"
+                  aria-current={!searching && category.key === activeCategory ? 'page' : undefined}
+                  onClick={() => {
+                    setQuery('');
+                    setActiveCategory(category.key);
+                    if (pickerOpen) {
+                      setPickerOpen(false);
+                      pickerRef.current?.focus();
+                    }
+                  }}
+                >
+                  {category.name}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <main className="grid min-w-0 content-start gap-3">
+          {searching ? (
+            <section aria-label="Search results" className="grid min-w-0 gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold">Search results</h2>
+                <p role="status" className="mr-auto min-w-0 text-sm break-words text-muted-foreground">
+                  {visible.length === 0
+                    ? `No setting matches “${query.trim()}”. Try a shorter or different word.`
+                    : `${visible.length} ${visible.length === 1 ? 'setting matches' : 'settings match'} “${query.trim()}”`}
+                </p>
+                <Button type="button" variant="outline" className="min-h-10" onClick={clearSearch}>
+                  Clear search
+                </Button>
+              </div>
+              {visible.map((entry) => {
+                const hint = matchHint(entry, normalizedQuery, localize);
+                return (
+                  <div key={entry.id} className="grid min-w-0 gap-1">
+                    <p className="text-xs text-muted-foreground">
+                      {localize(entry.metadata.category_key)}
+                      {hint && `, ${hint}`}
+                    </p>
+                    {renderRow(entry)}
+                  </div>
+                );
+              })}
+            </section>
+          ) : (
+            <section aria-label={activeName} className="grid min-w-0 gap-3">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">{activeName}</h2>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-10"
+                  disabled={!sectionOverridden}
+                  onClick={() => resetSection(activeCategory)}
+                >
+                  Reset {activeName} section
+                </Button>
+              </div>
+              {INTERFACE_CATEGORIES.has(activeCategory) && <InterfacePreview values={committed} />}
+              {activeCategory === GRAPHICS_CATEGORY && (
+                <IntegrationBoundary id="graphics" name="3d-lab preview">
+                  <GraphicsPreview config={graphics} webgl={webgl} />
+                </IntegrationBoundary>
+              )}
+              {activeCategory === SIMULATION_CATEGORY && (
+                <IntegrationBoundary id="physics" name="Physics preview">
+                  <PhysicsPreview values={committed} graphics={graphics} webgl={webgl} />
+                </IntegrationBoundary>
+              )}
+              {activeCategory === AUDIO_CATEGORY && (
+                <IntegrationBoundary id="audio" name="Audio preview">
+                  <AudioPreview mix={mix} sampleRate={sampleRateOf(launchValues)} />
+                </IntegrationBoundary>
+              )}
+              {(fixture.input_bindings_surfaces ?? [])
+                .filter((surface) => surface.category_key === activeCategory)
+                .map((surface) => (
+                  <IntegrationBoundary
+                    key={surface.descriptor.surface_id}
+                    id="input-bindings"
+                    name="Input-bindings editor"
+                  >
+                    <ControlsBindings surfaceId={surface.descriptor.surface_id} />
+                  </IntegrationBoundary>
+                ))}
+              <CategoryRows entries={visible} localize={localize} renderRow={renderRow} />
+            </section>
+          )}
+        </main>
+      </div>
+
+      <section aria-label="For developers" className="mt-4 grid min-w-0 gap-3 border-t border-border pt-4">
+        <h2 className="text-lg font-semibold">For developers</h2>
+        <div className="flex min-h-10 items-center gap-2">
+          <Checkbox
+            id="developer-details"
+            checked={details}
+            onCheckedChange={(checked) => showDetails(checked === true)}
+          />
+          <Label htmlFor="developer-details" className="py-3">
+            Show each setting’s key, scope, apply mode and origin
+          </Label>
         </div>
         <DeveloperTools
           session={session}
@@ -371,147 +623,83 @@ export function App({
           }}
           onClearStorage={() => {
             clearStoredScopes(storage);
-            setNotice('Stored snapshots were removed; the next change stores them again.');
+            warn('Stored snapshots were removed; the next change stores them again.');
           }}
           onChanged={() => {
             remount();
             refresh();
           }}
         />
-      </header>
-
-      {restartPending.length > 0 && (
-        <RuntimeNotice
-          title="Restart required"
-          text="These accepted changes take effect after the application restarts:"
-          names={restartPending.map((definition) => labels.get(definition.id) ?? definition.id)}
-        />
-      )}
-      {deadline !== null && (
-        <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/60 p-3 text-sm">
-          <p className="mr-auto min-w-0">
-            Keep the applied changes? Reverting in {Math.max(0, deadline - tick)} s.
-          </p>
-          <Button type="button" size="sm" onClick={keepApplied}>
-            Keep changes
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => restored(session.revertApplied(), 'The previous values were restored.')}
-          >
-            Revert now
-          </Button>
-        </div>
-      )}
-      {notice && deadline === null && (
-        <p role="status" className="min-w-0 text-sm text-muted-foreground">
-          {notice}
+        <p className="text-sm text-muted-foreground">
+          A{' '}
+          <a className="underline underline-offset-4" href={MINIMAL_EXAMPLE_URL}>
+            minimal example without a UI library
+          </a>{' '}
+          shows the same package with four settings.
         </p>
-      )}
-      {reconnectPending.length > 0 && (
-        <RuntimeNotice
-          title="Reconnect required"
-          text="These accepted changes take effect after the next reconnect:"
-          names={reconnectPending.map((definition) => labels.get(definition.id) ?? definition.id)}
-        />
-      )}
+      </section>
 
-      <div className="grid min-w-0 gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
-        <nav aria-label="Categories" className="min-w-0">
-          <ul className="flex min-w-0 flex-wrap gap-1 md:flex-col">
-            {categories.map((category) => (
-              <li key={category.key}>
+      {/* Always mounted, so screen readers announce text that appears in it; empty it takes no space. */}
+      <div
+        className={
+          docked
+            ? 'fixed inset-x-0 bottom-0 z-10 border-t border-border bg-background/95 px-4 py-3 backdrop-blur'
+            : 'fixed inset-x-0 bottom-0'
+        }
+      >
+        <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-2">
+          {deadline !== null && (
+            <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+              <p className="mr-auto min-w-0">
+                Keep the applied changes? Reverting in {Math.max(0, deadline - tick)} s.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-10"
+                onClick={() => restored(session.revertApplied(), 'The previous values were restored.')}
+              >
+                Revert now
+              </Button>
+              <Button type="button" className="min-h-10" onClick={keepApplied}>
+                Keep changes
+              </Button>
+            </div>
+          )}
+          <div className="flex min-w-0 items-center gap-2">
+            <p role="status" className="mr-auto min-w-0 text-sm">
+              {deadline === null && notice?.text}
+            </p>
+            {deadline === null && notice && !notice.brief && (
+              <Button type="button" variant="ghost" className="min-h-10" onClick={() => setNotice(null)}>
+                Dismiss
+              </Button>
+            )}
+          </div>
+          {hasStaged && (
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+              <p className="mr-auto min-w-0 text-sm text-muted-foreground">
+                {stagedCount} {stagedCount === 1 ? 'change' : 'changes'} not applied yet
+              </p>
+              <Button type="button" variant="outline" className="min-h-10" onClick={cancel}>
+                Cancel
+              </Button>
+              <Button type="button" className="min-h-10" disabled={confirming} onClick={() => apply(false)}>
+                Apply
+              </Button>
+              {details && (
                 <Button
                   type="button"
-                  variant={!searching && category.key === activeCategory ? 'secondary' : 'ghost'}
-                  className="w-full justify-start"
-                  aria-current={!searching && category.key === activeCategory ? 'page' : undefined}
-                  onClick={() => {
-                    setQuery('');
-                    setActiveCategory(category.key);
-                  }}
+                  variant="secondary"
+                  className="min-h-10"
+                  disabled={confirming}
+                  onClick={() => apply(true)}
                 >
-                  {category.name}
+                  Apply with confirmation
                 </Button>
-              </li>
-            ))}
-          </ul>
-        </nav>
-
-        <main className="grid min-w-0 content-start gap-3">
-          {searching ? (
-            <section aria-label="Search results" className="grid min-w-0 gap-3">
-              <h2 className="text-lg font-semibold">Search results</h2>
-              {visible.length === 0 && (
-                <p className="text-sm text-muted-foreground">No setting matches “{query.trim()}”.</p>
               )}
-              {visible.map((entry) => (
-                <div key={entry.id} className="grid min-w-0 gap-1">
-                  <p className="text-xs text-muted-foreground">
-                    {localize(entry.metadata.category_key)}
-                  </p>
-                  {renderRow(entry)}
-                </div>
-              ))}
-            </section>
-          ) : (
-            <section aria-label={activeName} className="grid min-w-0 gap-3">
-              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold">{activeName}</h2>
-                <Button type="button" variant="outline" size="sm" onClick={() => resetSection(activeCategory)}>
-                  Reset {activeName} section
-                </Button>
-              </div>
-              {activeCategory === GRAPHICS_CATEGORY && (
-                <IntegrationBoundary id="graphics" name="3d-lab preview">
-                  <GraphicsPreview config={graphics} webgl={webgl} />
-                </IntegrationBoundary>
-              )}
-              {activeCategory === SIMULATION_CATEGORY && (
-                <IntegrationBoundary id="physics" name="Physics preview">
-                  <PhysicsPreview config={physics} graphics={graphics} webgl={webgl} />
-                </IntegrationBoundary>
-              )}
-              {activeCategory === AUDIO_CATEGORY && (
-                <IntegrationBoundary id="audio" name="Audio preview">
-                  <AudioPreview mix={mix} sampleRate={sampleRateOf(launchValues)} />
-                </IntegrationBoundary>
-              )}
-              {(fixture.input_bindings_surfaces ?? [])
-                .filter((surface) => surface.category_key === activeCategory)
-                .map((surface) => (
-                  <IntegrationBoundary
-                    key={surface.descriptor.surface_id}
-                    id="input-bindings"
-                    name="Input-bindings editor"
-                  >
-                    <ControlsBindings surfaceId={surface.descriptor.surface_id} />
-                  </IntegrationBoundary>
-                ))}
-              <CategoryRows entries={visible} localize={localize} renderRow={renderRow} />
-            </section>
+            </div>
           )}
-        </main>
-      </div>
-
-      <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-wrap items-center justify-end gap-2">
-          <p className="mr-auto min-w-0 text-sm text-muted-foreground">
-            {hasStaged
-              ? `${stagedCount} pending ${stagedCount === 1 ? 'change' : 'changes'}`
-              : 'No pending changes'}
-          </p>
-          <Button type="button" variant="outline" disabled={!hasStaged} onClick={cancel}>
-            Cancel
-          </Button>
-          <Button type="button" disabled={!hasStaged || confirming} onClick={() => apply(false)}>
-            Apply
-          </Button>
-          <Button type="button" variant="secondary" disabled={!hasStaged || confirming} onClick={() => apply(true)}>
-            Apply with confirmation
-          </Button>
         </div>
       </div>
     </div>
@@ -548,7 +736,9 @@ function CategoryRows({
       ))}
       {advanced.length > 0 && (
         <div className="grid min-w-0 gap-2">
-          <h3 className="text-sm font-medium text-muted-foreground">Advanced</h3>
+          <h3 className="text-sm font-medium text-muted-foreground">
+            Advanced (most people can leave these alone)
+          </h3>
           {advanced.map(renderRow)}
         </div>
       )}
@@ -556,13 +746,31 @@ function CategoryRows({
   );
 }
 
-function RuntimeNotice({ title, text, names }: { title: string; text: string; names: string[] }) {
+function RuntimeNotice({
+  title,
+  text,
+  names,
+  onReload,
+}: {
+  title: string;
+  text: string;
+  names: string[];
+  /** Reloading stands in for the restart or reconnect; absent when a reload would lose the change. */
+  onReload?: () => void;
+}) {
   return (
-    <div role="status" className="min-w-0 rounded-lg border border-border bg-muted/60 p-3 text-sm">
-      <p className="font-medium">{title}</p>
-      <p className="text-muted-foreground">
-        {text} {names.join(', ')}.
-      </p>
+    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/60 p-3 text-sm">
+      <div role="status" className="mr-auto min-w-0">
+        <p className="font-medium">{title}</p>
+        <p className="text-muted-foreground">
+          {text} {names.join(', ')}.
+        </p>
+      </div>
+      {onReload && (
+        <Button type="button" variant="outline" className="min-h-10" onClick={onReload}>
+          Reload page
+        </Button>
+      )}
     </div>
   );
 }
@@ -586,6 +794,20 @@ function matches(entry: PresentationEntry, query: string, localize: (key: string
     ...(metadata.search_keys ?? []).map(localize),
   ];
   return haystack.some((text) => text.toLocaleLowerCase().includes(query));
+}
+
+/** Why an entry is a search result when neither its label nor its description shows the query. */
+function matchHint(
+  entry: PresentationEntry,
+  query: string,
+  localize: (key: string) => string,
+): string | undefined {
+  const metadata = entry.metadata;
+  const contains = (text: string) => text.toLocaleLowerCase().includes(query);
+  if (contains(localize(metadata.label_key))) return undefined;
+  if (metadata.description_key && contains(localize(metadata.description_key))) return undefined;
+  const keyword = (metadata.search_keys ?? []).map(localize).find(contains);
+  return keyword ? `also found as “${keyword}”` : `setting key ${entry.id}`;
 }
 
 function unavailableReason(

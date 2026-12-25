@@ -247,7 +247,7 @@ export function GraphicsPreview({ config, webgl }: { config: RendererConfig; web
         )}
       </div>
       <figcaption className="text-xs text-muted-foreground">
-        Live 3d-lab preview of the applied graphics settings with asset-tooling content
+        Live 3D scene drawn with the applied graphics settings
         {` (${DENSITY_COUNTS[config.objectDensity].characters} characters, ${DENSITY_COUNTS[config.objectDensity].props} props).`}
       </figcaption>
       {webgl && <SceneKitDiagnostics kit={kit} />}

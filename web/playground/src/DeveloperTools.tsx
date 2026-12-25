@@ -64,7 +64,7 @@ export interface DeveloperToolsProps {
 export function DeveloperTools(props: DeveloperToolsProps) {
   return (
     <details className="min-w-0 rounded-lg border border-border bg-card/60 p-3 text-sm">
-      <summary className="cursor-pointer font-medium">
+      <summary className="-m-3 cursor-pointer p-3 font-medium">
         Developer tools: profiles, snapshots, overlays and apply failure
       </summary>
       <div className="mt-3 grid min-w-0 gap-4 lg:grid-cols-2">

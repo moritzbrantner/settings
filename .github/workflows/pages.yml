@@ -221,17 +221,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: settings-browser-dist
+          name: settings-playground-site
           path: site
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: settings-playground-site
-          path: site/playground
+          name: settings-browser-dist
+          path: site/reference
+      # `playground/index.html` comes from the playground build and forwards the previous address.
       - name: Check the site layout
         run: |
           set -euo pipefail
-          for path in index.html reference-ui.js reference-settings.json pkg/settings_wasm_bg.wasm \
-            playground/index.html playground/playground-settings.json; do
+          for path in index.html playground-settings.json favicon.svg social-preview.png playground/index.html \
+            reference/index.html reference/reference-ui.js reference/reference-settings.json \
+            reference/pkg/settings_wasm_bg.wasm; do
             test -f "site/$path" || { echo "missing site/$path"; exit 1; }
           done
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5

@@ -24,6 +24,7 @@ import {
   repoRoot,
   revisit,
   row,
+  showDeveloperDetails,
   statusText,
   type Definition,
 } from './playground';
@@ -138,6 +139,7 @@ test('reset removes the override instead of storing the default', async ({ page 
 test('session values and policy/command-line/session overlays never reach storage', async ({ page }) => {
   await page.goto('./?policy=audio.master_volume:10&session=audio.music_volume:20&policy=nope:1');
   await expect(page.locator('[data-setting-id]').first()).toBeVisible();
+  await showDeveloperDetails(page);
   const volume = definition('audio.master_volume');
 
   let volumeRow = await gotoSetting(page, volume);

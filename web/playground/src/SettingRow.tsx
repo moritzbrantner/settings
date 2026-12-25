@@ -10,15 +10,19 @@ import type {
 } from '@moritzbrantner/settings-browser';
 import { SettingsBooleanField } from '@moritzbrantner/settings-browser/react';
 import { Badge, Button, Input, NativeSelect, NativeSelectOption, Slider } from '@moritzbrantner/ui/stable';
+import { Highlight } from './Highlight';
 import {
   MODE_LABEL,
   PROVENANCE_LABEL,
   SCOPE_LABEL,
+  applyNote,
   optionLabel,
   parseExact,
   rangeMessage,
-  valueLabel,
   sliderStep,
+  unitOf,
+  valueLabel,
+  valueWithUnit,
   type Localize,
 } from './model';
 
@@ -28,6 +32,10 @@ export interface SettingRowProps {
   state: SettingState;
   localize: Localize;
   unavailableReason?: string;
+  /** Show the setting key, scope, apply mode and provenance beside the player-facing state. */
+  details: boolean;
+  /** Lower-case search text to mark in the label and description; empty outside a search. */
+  query: string;
   /** Route an edit through the session; throws when the session rejects the value. */
   onEdit: (value: SettingValue) => void;
   onReset: () => void;
@@ -39,6 +47,8 @@ export function SettingRow({
   state,
   localize,
   unavailableReason,
+  details,
+  query,
   onEdit,
   onReset,
 }: SettingRowProps) {
@@ -57,6 +67,7 @@ export function SettingRow({
       label={label}
       localize={localize}
       unavailableReason={unavailableReason}
+      details={details}
       onReset={onReset}
     />
   );
@@ -71,7 +82,7 @@ export function SettingRow({
           definition={definition as SettingDefinition & { kind: { type: 'bool' } }}
           presentation={entry}
           value={state.value}
-          localize={localize}
+          localize={(key) => <Highlight text={localize(key)} query={query} />}
           disabled={disabled}
           onValueChange={(checked) => onEdit({ type: 'bool', value: checked })}
           className="border-0 bg-transparent p-0 shadow-none"
@@ -88,11 +99,11 @@ export function SettingRow({
     >
       <div className="grid min-w-0 gap-1">
         <label htmlFor={ids.control} className="text-sm font-medium leading-snug">
-          {label}
+          <Highlight text={label} query={query} />
         </label>
         {description && (
           <p id={ids.description} className="text-sm text-muted-foreground">
-            {description}
+            <Highlight text={description} query={query} />
           </p>
         )}
       </div>
@@ -117,6 +128,7 @@ function RowMeta({
   label,
   localize,
   unavailableReason,
+  details,
   onReset,
 }: {
   definition: SettingDefinition;
@@ -124,27 +136,46 @@ function RowMeta({
   label: string;
   localize: Localize;
   unavailableReason?: string;
+  details: boolean;
   onReset: () => void;
 }) {
   // An overlay supplies the effective value; the durable preference stays beneath it.
   const masked = Object.keys(state.overlays).length > 0;
+  const note = applyNote(definition.apply_mode);
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-      {/* Explicit spaces keep the badges separate words for text and assistive technology. */}
-      <Badge variant="outline">{SCOPE_LABEL[definition.scope]}</Badge>{' '}
-      <Badge variant="outline">{MODE_LABEL[definition.apply_mode]}</Badge>{' '}
-      {state.overridden ? (
-        <Badge variant="secondary">Modified · {PROVENANCE_LABEL[state.provenance.type]}</Badge>
-      ) : (
-        <Badge variant="ghost">{PROVENANCE_LABEL[state.provenance.type]}</Badge>
+    <div className="-my-1.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+      {/* Explicit spaces keep the badges separate words for text and assistive technology. */}{' '}
+      {details && (
+        <>
+          <code className="min-w-0 basis-full break-all">{definition.id}</code>{' '}
+          <Badge variant="outline">{SCOPE_LABEL[definition.scope]}</Badge>{' '}
+          <Badge variant="outline">{MODE_LABEL[definition.apply_mode]}</Badge>{' '}
+          {!state.overridden && (
+            <Badge variant="ghost">{PROVENANCE_LABEL[state.provenance.type]}</Badge>
+          )}{' '}
+        </>
+      )}
+      {state.overridden && (
+        <Badge variant="secondary">
+          {details ? `Modified · ${PROVENANCE_LABEL[state.provenance.type]}` : 'Modified'}
+        </Badge>
       )}{' '}
       {state.staged && <Badge variant="default">Pending</Badge>}{' '}
       {state.differs_from_default && (
         <span data-testid="differs">
-          Differs from default ({valueLabel(localize, definition.id, state.default)})
+          {details
+            ? `Differs from default (${valueLabel(localize, definition.id, state.default)})`
+            : `Default: ${valueWithUnit(localize, definition.id, state.default)}`}
         </span>
       )}{' '}
-      {masked && (
+      {note && <span>{note}</span>}{' '}
+      {masked && !details && (
+        <span className="basis-full">
+          The game sets this value right now. Your own choice is{' '}
+          {valueWithUnit(localize, definition.id, state.durable_value)}.
+        </span>
+      )}{' '}
+      {masked && details && (
         <span data-testid="durable" className="basis-full">
           {PROVENANCE_LABEL[state.provenance.type]} is in effect; durable preference beneath:{' '}
           {valueLabel(localize, definition.id, state.durable_value)} (
@@ -158,7 +189,7 @@ function RowMeta({
         type="button"
         variant="ghost"
         size="sm"
-        className="ml-auto"
+        className="ml-auto min-h-10 min-w-10"
         aria-label={`Reset ${label} to default`}
         disabled={!state.overridden}
         onClick={onReset}
@@ -187,7 +218,7 @@ function Control(props: ControlProps) {
     return (
       <NativeSelect
         id={controlId}
-        className="w-full max-w-xs"
+        className="min-h-10 w-full max-w-xs"
         value={state.value.value}
         disabled={disabled}
         aria-describedby={descriptionId}
@@ -225,6 +256,7 @@ function ExactField({
   const kind = definition.kind;
   const numeric = kind.type === 'integer' || kind.type === 'number';
   const step = sliderStep(definition);
+  const unit = unitOf(definition.id);
 
   function commit() {
     if (draft === null) return;
@@ -258,7 +290,7 @@ function ExactField({
   if (numeric && step !== undefined && typeof current === 'number') {
     slider = (
       <Slider
-        className="min-w-0 flex-1"
+        className="min-h-10 min-w-0 flex-1 basis-32"
         min={kind.min}
         max={kind.max}
         step={step}
@@ -288,7 +320,7 @@ function ExactField({
           inputMode={kind.type === 'integer' ? 'numeric' : kind.type === 'number' ? 'decimal' : 'text'}
           autoComplete="off"
           spellCheck={kind.type === 'text'}
-          className={numeric ? 'w-40 max-w-full tabular-nums' : 'w-full max-w-sm'}
+          className={numeric ? 'min-h-10 w-28 max-w-full tabular-nums' : 'min-h-10 w-full max-w-sm'}
           value={shown}
           disabled={disabled}
           aria-invalid={error ? true : undefined}
@@ -298,11 +330,12 @@ function ExactField({
           onKeyDown={onKeyDown}
           onBlur={commit}
         />
+        {unit && <span className="-ml-1 text-sm text-muted-foreground">{unit}</span>}
         {slider}
       </div>
       {numeric && (
         <p className="text-xs text-muted-foreground">
-          Range {kind.min} to {kind.max}
+          From {kind.min} to {kind.max}
         </p>
       )}
       {error && (

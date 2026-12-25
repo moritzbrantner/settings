@@ -7,7 +7,7 @@ import {
   fixture,
   gotoSetting,
   openCategory,
-  openPlayground,
+  openPlayerView,
   pick,
   revealCategoryNav,
   searchFor,
@@ -33,7 +33,7 @@ test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
   test('captures representative desktop states', async ({ page }) => {
-    await openPlayground(page);
+    await openPlayerView(page);
     await capture(page, 'desktop-shell');
 
     await gotoSetting(page, definition('video.fog'));
@@ -51,7 +51,7 @@ test.describe('desktop', () => {
 
   test('captures the dark high-contrast appearance', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await openPlayground(page);
+    await openPlayerView(page);
     const contrast = definition('appearance.contrast');
     const settingRow = await gotoSetting(page, contrast);
     await settingRow.getByRole('combobox').selectOption('high');
@@ -71,7 +71,7 @@ test.describe('mobile', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
 
   test('captures representative narrow states', async ({ page }) => {
-    await openPlayground(page);
+    await openPlayerView(page);
     await capture(page, 'mobile-shell');
 
     await revealCategoryNav(page);

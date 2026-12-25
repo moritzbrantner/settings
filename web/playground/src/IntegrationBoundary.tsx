@@ -4,7 +4,7 @@
 //
 // `?fail-integration=<id>` makes that integration throw while rendering, so the diagnostic path is
 // exercised deterministically by the browser journeys (and can be inspected by hand).
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Suspense, type ErrorInfo, type ReactNode } from 'react';
 import { Button } from '@moritzbrantner/ui/stable';
 
 export type IntegrationId = 'graphics' | 'physics' | 'audio' | 'input-bindings';
@@ -83,7 +83,13 @@ export function IntegrationBoundary({
         </section>
       )}
     >
-      {simulatedFailure(id) ? <SimulatedFailure id={id} /> : children}
+      {simulatedFailure(id) ? (
+        <SimulatedFailure id={id} />
+      ) : (
+        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading {name}…</p>}>
+          {children}
+        </Suspense>
+      )}
     </ErrorBoundary>
   );
 }
@@ -91,9 +97,17 @@ export function IntegrationBoundary({
 /** Whole-application diagnostic used both for startup failures and uncaught render failures. */
 export function PlaygroundFailure({ error }: { error: unknown }) {
   return (
-    <main className="p-6">
+    <main className="mx-auto grid max-w-2xl gap-3 p-6">
       <h1 className="text-2xl font-semibold">Settings Playground</h1>
       <p role="alert">The playground could not start: {errorMessage(error)}</p>
+      <p className="text-sm text-muted-foreground">
+        Check your connection and try again. The page needs a browser with WebAssembly.
+      </p>
+      <div>
+        <Button type="button" className="min-h-10" onClick={() => window.location.reload()}>
+          Try again
+        </Button>
+      </div>
     </main>
   );
 }

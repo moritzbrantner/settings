@@ -11,8 +11,9 @@
 // - Inside the row, the value control is named by the localized label:
 //     bool -> switch|checkbox; integer/number -> exact-entry spinbutton|textbox (a slider is
 //     optional); text -> textbox; choice -> combobox (native or listbox popup) | radiogroup.
-//   A per-setting button named /reset/i. The row text shows scope and apply mode, the word
-//   "Modified" only while the setting has an override, and "default" provenance otherwise.
+//   A per-setting button named /reset/i. The row text shows the word "Modified" only while the
+//   setting has an override. A checkbox named /key, scope, apply mode/i, off by default, adds the
+//   setting key, scope, apply mode and provenance ("default" without an override) to every row.
 // - Rejected entries leave the authoritative value unchanged and mark the field aria-invalid="true"
 //   (or revert it to the committed value).
 // - Staged changes surface buttons named /^apply/i and /^cancel/i; restart/reconnect requirements
@@ -128,11 +129,23 @@ export function categoryNames(): string[] {
 
 export const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export async function openPlayground(page: Page): Promise<void> {
+/** Turn on the developer details, which the page hides from players by default. */
+export async function showDeveloperDetails(page: Page): Promise<void> {
+  await page.getByRole('checkbox', { name: /key, scope, apply mode/i }).check();
+}
+
+/** Open the page as a first-time player sees it. */
+export async function openPlayerView(page: Page): Promise<void> {
   requireFixture();
   await page.goto('./');
   await expect(page.getByRole('heading', { level: 1 })).toContainText(/playground/i);
   await expect(page.locator('[data-setting-id]').first()).toBeVisible();
+}
+
+/** Open the page with developer details, so rows also show scope, apply mode and provenance. */
+export async function openPlayground(page: Page): Promise<void> {
+  await openPlayerView(page);
+  await showDeveloperDetails(page);
 }
 
 export const categoryNav = (page: Page) => page.getByRole('navigation', { name: /categor/i });
