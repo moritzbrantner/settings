@@ -75,6 +75,40 @@ export function valueLabel(localize: Localize, id: string, value: SettingValue):
   return String(value.value);
 }
 
+/** Units shown beside numbers. The presentation metadata has no unit field, so the app names them. */
+const UNITS: Readonly<Record<string, string>> = {
+  'accessibility.text_scale': '×',
+  'audio.master_volume': '%',
+  'audio.music_volume': '%',
+  'audio.effects_volume': '%',
+  'input.mouse_sensitivity': '×',
+  'input.touch_look_sensitivity': '×',
+  'video.fov': '°',
+  'video.render_scale': '×',
+  'video.draw_distance': 'm',
+  'simulation.tick_rate': 'steps/s',
+  'simulation.gravity': 'm/s²',
+};
+
+export function unitOf(id: string): string | undefined {
+  return UNITS[id];
+}
+
+/** A number with its unit, or any other value as `valueLabel` writes it. */
+export function valueWithUnit(localize: Localize, id: string, value: SettingValue): string {
+  const unit = unitOf(id);
+  const label = valueLabel(localize, id, value);
+  if (!unit) return label;
+  return unit === '°' || unit === '×' ? `${label}${unit}` : `${label} ${unit}`;
+}
+
+/** What a player has to do before the change counts; nothing when the edit or Apply is enough. */
+export function applyNote(mode: ApplyMode): string | undefined {
+  if (mode === 'restart') return 'Takes effect after a restart.';
+  if (mode === 'reconnect') return 'Takes effect after reconnecting.';
+  return undefined;
+}
+
 function capabilityLabel(localize: Localize, id: string): string {
   const key = `settings.capability.${id}`;
   const text = localize(key);
@@ -153,7 +187,7 @@ export function rangeMessage(definition: SettingDefinition): string {
     case 'integer':
       return `Enter a whole number from ${kind.min} to ${kind.max}.`;
     case 'number':
-      return `Enter a finite number from ${kind.min} to ${kind.max}.`;
+      return `Enter a number from ${kind.min} to ${kind.max}.`;
     case 'text':
       return `Enter ${kind.min_chars} to ${kind.max_chars} characters.`;
     case 'choice':

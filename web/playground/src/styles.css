@@ -21,8 +21,19 @@ html[data-reduce-motion="true"] *::after {
   scroll-behavior: auto !important;
 }
 
-html[data-night-mode="true"] body {
-  filter: sepia(0.25) brightness(0.92);
+/* Both filters sit on the root element: on any other element they would make it the containing block
+   of the fixed Apply bar, which would then scroll away. The variables let them combine. */
+html[data-night-mode="true"] {
+  --night-filter: sepia(0.25) brightness(0.92);
+}
+
+html[data-contrast="low"] {
+  --contrast-filter: contrast(0.85);
+}
+
+html[data-night-mode="true"],
+html[data-contrast="low"] {
+  filter: var(--night-filter, brightness(1)) var(--contrast-filter, contrast(1));
 }
 
 html[data-contrast="high"] {
@@ -30,6 +41,165 @@ html[data-contrast="high"] {
   --muted-foreground: var(--foreground);
 }
 
-html[data-contrast="low"] body {
-  filter: contrast(0.85);
+mark {
+  border-radius: 0.15em;
+  background: #ffe08a;
+  color: #1c1917;
+}
+
+/* Sample game screen (InterfacePreview.tsx). */
+.sample-screen {
+  --ally: #15803d;
+  --rival: #c81e1e;
+  --tag-background: rgb(255 255 255 / 0.85);
+  --tag-text: #111827;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 9rem;
+  overflow: hidden;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: linear-gradient(#a9d3f5, #e8f3fb);
+}
+
+.dark .sample-screen {
+  --ally: #4ade80;
+  --rival: #ff8080;
+  --tag-background: rgb(10 14 22 / 0.8);
+  --tag-text: #f3f4f6;
+  background: linear-gradient(#0c1730, #24365c);
+}
+
+.sample-screen[data-color-vision="protanopia"],
+.sample-screen[data-color-vision="deuteranopia"] {
+  --ally: #1d5fc4;
+  --rival: #a34700;
+}
+
+.dark .sample-screen[data-color-vision="protanopia"],
+.dark .sample-screen[data-color-vision="deuteranopia"] {
+  --ally: #7db4ff;
+  --rival: #ffb454;
+}
+
+.sample-screen[data-color-vision="tritanopia"] {
+  --ally: #0b6e75;
+  --rival: #c2185b;
+}
+
+.dark .sample-screen[data-color-vision="tritanopia"] {
+  --ally: #4fd1d9;
+  --rival: #ff7fa8;
+}
+
+.sample-screen[data-color-vision="achromatopsia"],
+.dark .sample-screen[data-color-vision="achromatopsia"] {
+  --ally: var(--tag-text);
+  --rival: var(--tag-text);
+}
+
+html[data-contrast="high"] .sample-screen {
+  --tag-background: #fff;
+  --tag-text: #000;
+}
+
+html[data-contrast="high"].dark .sample-screen {
+  --tag-background: #000;
+  --tag-text: #fff;
+}
+
+.sample-hills {
+  position: absolute;
+  inset: auto -20rem 0 0;
+  background-repeat: repeat-x;
+  background-size: 20rem 100%;
+  animation: sample-drift linear infinite;
+}
+
+.sample-hills-far {
+  height: 60%;
+  background-image: radial-gradient(ellipse 9rem 80% at 50% 100%, #7fb08a 99%, transparent);
+  animation-duration: 24s;
+}
+
+.sample-hills-near {
+  height: 35%;
+  background-image: radial-gradient(ellipse 9.8rem 90% at 50% 100%, #4d8a5c 99%, transparent);
+  background-position-x: 9rem;
+  animation-duration: 12s;
+}
+
+.dark .sample-hills-far {
+  background-image: radial-gradient(ellipse 9rem 80% at 50% 100%, #24464a 99%, transparent);
+}
+
+.dark .sample-hills-near {
+  background-image: radial-gradient(ellipse 9.8rem 90% at 50% 100%, #15302f 99%, transparent);
+}
+
+@keyframes sample-drift {
+  to {
+    transform: translateX(-20rem);
+  }
+}
+
+.sample-screen[data-moving="false"] .sample-hills {
+  animation: none;
+}
+
+.sample-system-motion {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sample-hills {
+    animation: none;
+  }
+
+  .sample-system-motion {
+    display: inline;
+  }
+}
+
+.sample-tags {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sample-tag,
+.sample-caption {
+  border-radius: 0.3rem;
+  background: var(--tag-background);
+  color: var(--tag-text);
+  font-size: 0.875rem;
+}
+
+.sample-tag {
+  padding: 0.15rem 0.5rem;
+}
+
+html[data-contrast="high"] .sample-tag,
+html[data-contrast="high"] .sample-caption {
+  outline: 2px solid var(--tag-text);
+}
+
+.sample-ally {
+  color: var(--ally);
+}
+
+.sample-rival {
+  color: var(--rival);
+}
+
+.sample-caption {
+  position: relative;
+  align-self: center;
+  padding: 0.25rem 0.75rem;
+  font-size: 1rem;
 }

@@ -8,7 +8,8 @@
 // Wall-clock time only paces how many fixed steps run per frame; the state after N steps depends
 // on the configuration, the commands and the scripted input alone. The digest at CHECKPOINT_STEP
 // after a rebuild is exposed so repeatability can be observed in the browser.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { SettingValue } from '@moritzbrantner/settings-browser';
 import { Button } from '@moritzbrantner/ui/stable';
 import { createThreeSceneRenderer, type RendererSceneNode, type ThreeSceneRenderer } from '@moritzbrantner/three-d-renderer';
 import { environmentFor, lookAt, projectionMatrix, type RendererConfig } from './graphics';
@@ -19,9 +20,9 @@ import {
   DemoWorld,
   initPhysics,
   physicsCommands,
+  physicsConfig,
   type BodyPose,
   type BodyShape,
-  type PhysicsConfig,
   type PhysicsCommand,
   type WorldConfig,
 } from './physics';
@@ -71,14 +72,16 @@ function sceneNodes(world: DemoWorld, poses: readonly BodyPose[], debug: boolean
 }
 
 export function PhysicsPreview({
-  config,
+  values,
   graphics,
   webgl,
 }: {
-  config: PhysicsConfig;
+  /** Committed values; read here so the page loads Rapier only with this preview. */
+  values: Readonly<Record<string, SettingValue>>;
   graphics: RendererConfig;
   webgl: boolean;
 }) {
+  const config = useMemo(() => physicsConfig(values), [values]);
   const hostRef = useRef<HTMLDivElement>(null);
   const countersRef = useRef<HTMLPreElement>(null);
   const live = useRef<Live>({ world: null, applied: null, previous: [], current: [], checkpoint: '' });
